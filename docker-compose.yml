@@ -1,0 +1,22 @@
+services:
+  wiki:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wiki-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount your wiki content directory
+      - ./sample-wiki:/opt/data/wiki:ro
+    environment:
+      - WIKI_DIR=/opt/data/wiki
+      - NODE_ENV=production
+      - PORT=3000
+      - HOST=0.0.0.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
