@@ -1,12 +1,34 @@
 /**
  * Custom remark plugin that converts [[wikilinks]] to clickable links.
- * Supports:
- *   [[Target]]         -> <a href="/search?q=Target">Target</a>
- *   [[Target|Label]]   -> <a href="/search?q=Target">Label</a>
  *
- * Links resolve to /entities/slug, /concepts/slug, etc. if the target
- * matches a known slug; otherwise falls back to /search?q=Target
+ * Resolves slugs against the actual wiki file structure:
+ *   [[Target]]         -> <a href="/entities/target">Target</a>
+ *   [[Target|Label]]   -> <a href="/entities/target">Label</a>
+ *   [[clawdio-agent]]  -> <a href="/entities/clawdio-agent">clawdio-agent</a>
+ *
+ * If no file is found for the slug, falls back to /search?q=Target.
  */
+
+import { existsSync } from 'fs';
+import { join } from 'path';
+
+const WIKI_DIR = process.env.WIKI_DIR || '/opt/data/wiki';
+const TYPE_DIRS = ['entities', 'concepts', 'comparisons', 'queries'];
+
+/**
+ * Resolve a page slug to a URL path by checking actual files on disk.
+ */
+function resolveSlug(slug: string): string {
+	for (const dir of TYPE_DIRS) {
+		const candidate = join(WIKI_DIR, dir, slug + '.md');
+		if (existsSync(candidate)) {
+			return '/' + dir + '/' + slug;
+		}
+	}
+	if (slug === 'index') return '/';
+	return '/search?q=' + encodeURIComponent(slug);
+}
+
 export function wikiLink() {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	return (tree: any) => {
@@ -21,18 +43,14 @@ function transformTree(node: any): void {
 	if (node.type === 'text' && typeof node.value === 'string') {
 		const newTexts = parseWikiLinks(node.value);
 		if (newTexts !== null) {
-			// We need to replace this node with multiple nodes
-			// Signal to parent to splice
 			node._replace = newTexts;
 		}
 	}
 
 	if (Array.isArray(node.children)) {
-		// First recurse into children
 		for (const child of node.children) {
 			transformTree(child);
 		}
-		// Then handle replacements
 		const newChildren: unknown[] = [];
 		for (const child of node.children) {
 			if (child._replace) {
@@ -55,7 +73,6 @@ function parseWikiLinks(text: string): unknown[] | null {
 	while ((match = regex.exec(text)) !== null) {
 		found = true;
 
-		// Text before this wikilink
 		if (match.index > lastIndex) {
 			parts.push({ type: 'text', value: text.slice(lastIndex, match.index) });
 		}
@@ -81,7 +98,7 @@ function parseWikiLinks(text: string): unknown[] | null {
 
 		parts.push({
 			type: 'link',
-			url: `/search?q=${encodeURIComponent(target)}`,
+			url: resolveSlug(urlSlug),
 			title: null,
 			children: [
 				{ type: 'text', value: label }
@@ -98,7 +115,6 @@ function parseWikiLinks(text: string): unknown[] | null {
 
 	if (!found) return null;
 
-	// Remaining text after last wikilink
 	if (lastIndex < text.length) {
 		parts.push({ type: 'text', value: text.slice(lastIndex) });
 	}
